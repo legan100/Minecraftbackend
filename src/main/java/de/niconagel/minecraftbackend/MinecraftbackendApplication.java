@@ -2,11 +2,12 @@ package de.niconagel.minecraftbackend;
 
 import de.niconagel.minecraftbackend.commands.*;
 import de.niconagel.minecraftbackend.servermanager.SocketServer;
+import de.niconagel.minecraftbackend.utils.FileManagement;
 import dev.comgaming.framework.Framework;
 import dev.comgaming.framework.utils.DatabaseManager;
-import dev.comgaming.framework.utils.filemanager.FileManager;
 import lombok.Getter;
 
+import java.util.ArrayList;
 import java.util.Scanner;
 
 public class MinecraftbackendApplication {
@@ -26,10 +27,8 @@ public class MinecraftbackendApplication {
         framework.init();
         Framework.getLogger().info("console", "Backend is starting");
 
-        FileManager fileManager = new FileManager("system.properties");
-        fileManager.writeInNextFreeLine("dbconnection: false");
-        fileManager.writeInNextFreeLine("port: 10000");
-
+        FileManagement fileManager2 = new FileManagement();
+        fileManager2.setupFiles();
 
         socketServer = new SocketServer();
         socketServer.start();
@@ -47,9 +46,25 @@ public class MinecraftbackendApplication {
 
     private static void handleCommand(String input) {
 
-        switch (input.toLowerCase()) {
-            case "clear", "cls" -> CMD_Clear.onCommand();
-            case "help", "?" -> CMD_Help.onCommand();
+        String command;
+        ArrayList<String> args = new ArrayList<>();
+        StringBuilder builder = new StringBuilder();
+
+        for (int i = 0; i < input.length(); i++) {
+            if(input.charAt(i) != ' '){
+                builder.append(input.charAt(i));
+            }else{
+                break;
+            }
+        }
+
+        switch (builder.toString()) {
+
+            //TODO:
+            //wartung für ein Template
+            //globalwartung
+
+            case "server" -> CMD_Server.onCommand();
             case "stop", "end" -> CMD_Stop.onCommand();
             default -> Framework.getLogger().info("console", "Unknown command. Use 'help'.");
         }
