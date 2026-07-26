@@ -1,14 +1,19 @@
 package de.niconagel.minecraftbackend.utils;
 
+import dev.comgaming.framework.Framework;
 import dev.comgaming.framework.utils.filemanager.DirectoryHandler;
 import dev.comgaming.framework.utils.filemanager.FileManager;
 import lombok.Getter;
+import java.io.IOException;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.nio.file.Path;
 
-import javax.naming.spi.DirectoryManager;
+public final class FileManagement {
 
-
-@Getter
-public class FileManagement {
+    public FileManagement() {}
 
     @Getter
     private static final FileManager fileManager = new FileManager("server.properties");
@@ -19,28 +24,52 @@ public class FileManagement {
     @Getter
     private static final DirectoryHandler tempDirHandler = new DirectoryHandler("temp");
     @Getter
-    private static final DirectoryHandler proxyTemplayteDirHandler = new DirectoryHandler("templates\\proxy");
+    private static final DirectoryHandler proxyTemplateDirHandler = new DirectoryHandler("templates/proxy");
     @Getter
-    private static final FileManager proxyFileSetup = new FileManager(proxyTemplayteDirHandler.getPath() + "template.yml");
+    private static final DirectoryHandler lobbyTemplateDirHandler = new DirectoryHandler("templates/lobby");
     @Getter
-    private static final DirectoryHandler lobbyTemplayteDirHandler = new DirectoryHandler("templates\\lobby");
+    private static final FileManager proxxyFileHandler = new FileManager("templates/proxy/template.yml");
     @Getter
-    private static final FileManager lobbyFileSetup = new FileManager(lobbyTemplayteDirHandler.getPath() + "template.yml");
+    private static final FileManager lobbyFileHandler = new FileManager("templates/lobby/template.yml");
+    @Getter
+    private static final FileManager bungeeFileHandler = new FileManager("templates/proxy/BungeeCord.jar");
 
-    public void setupFiles(){
+    public static void setupFiles() {
+        Framework.getLogger().info("FileManagement", tempDirHandler.generateDirectory());
+        Framework.getLogger().info("FileManagement", modulesDirHandler.generateDirectory());
+        Framework.getLogger().info("FileManagement", templatesDirHandler.generateDirectory());
+        Framework.getLogger().info("FileManagement", proxyTemplateDirHandler.generateDirectory());
+        Framework.getLogger().info("FileManagement", lobbyTemplateDirHandler.generateDirectory());
 
-        tempDirHandler.generateDirectory();
-        modulesDirHandler.generateDirectory();
-        templatesDirHandler.generateDirectory();
-        proxyTemplayteDirHandler.generateDirectory();
-        lobbyTemplayteDirHandler.generateDirectory();
+        if(!proxxyFileHandler.exists()){
+            proxxyFileHandler.createFile();
+            proxxyFileHandler.writeInNextFreeLine("motd: 'new Cloudserver'");
+            proxxyFileHandler.writeInNextFreeLine("forgesupport: false");
+            proxxyFileHandler.writeInNextFreeLine("host: 127.0.0.1:25565");
+            proxxyFileHandler.writeInNextFreeLine("max_players: 50");
+        }
 
-        proxyFileSetup.createFile();
-        proxyFileSetup.writeInNextFreeLine("motd: 'new Cloudserver'");
-        proxyFileSetup.writeInNextFreeLine("forgesupport: false");
-        proxyFileSetup.writeInNextFreeLine("host: 0.0.0.0:25565");
+        if(!bungeeFileHandler.exists()){
+            try {
+                download("https://hub.spigotmc.org/jenkins/job/BungeeCord/2085/artifact/bootstrap/target/BungeeCord.jar", Path.of("/home/Netzwerk/backend/templates/proxy/BungeeCord.jar"));
+                System.out.println("Download abgeschlossen.");
+            } catch (Exception e) {
+                e.printStackTrace();
+            }
+        }
 
     }
 
+    public static void download(String url, Path destination)
+            throws IOException, InterruptedException {
 
+        HttpClient client = HttpClient.newHttpClient();
+
+        HttpRequest request = HttpRequest.newBuilder()
+                .uri(URI.create(url))
+                .GET()
+                .build();
+
+        client.send(request, HttpResponse.BodyHandlers.ofFile(destination));
+    }
 }

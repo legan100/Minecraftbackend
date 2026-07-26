@@ -1,36 +1,17 @@
 package de.niconagel.minecraftbackend.servermanager.servertype;
 
-import lombok.AllArgsConstructor;
+import de.niconagel.minecraftbackend.utils.FileManagement;
 import lombok.Getter;
-import lombok.NoArgsConstructor;
 
-@AllArgsConstructor
-@NoArgsConstructor
 @Getter
-public class Proxyserver implements CloudServer {
-
-    @Override
-    public String getName() {
-        return "";
-    }
-
-    @Override
-    public String getHost() {
-        return "";
-    }
-
-    @Override
-    public int getPort() {
-        return 0;
-    }
-
-    @Override
-    public boolean isRunning() {
-        return false;
-    }
+public class Proxyserver extends Server{
 
     @Override
     public void startServer() {
+
+    }
+
+    public void setupProxy(){
 
     }
 }

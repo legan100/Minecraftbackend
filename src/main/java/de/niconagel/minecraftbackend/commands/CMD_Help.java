@@ -9,7 +9,6 @@ public class CMD_Help {
 
         printCommand("clear", "clear the console");
         printCommand("help", "Show all available commands");
-        printCommand("getmaintenance", "Show maintenancemode");
         printCommand("stop", "Stop the backend");
         printCommand("ToggleMaintenance", "Toggle maintenance");
     }

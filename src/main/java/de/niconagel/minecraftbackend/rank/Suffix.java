@@ -12,4 +12,5 @@ import lombok.Setter;
 public class Suffix {
 
     private String suffix;
+
 }

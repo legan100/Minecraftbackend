@@ -64,6 +64,8 @@ public class MinecraftbackendApplication {
             //wartung für ein Template
             //globalwartung
 
+            case "clear", "cls" -> CMD_Clear.onCommand();
+            case "help" -> CMD_Help.onCommand();
             case "server" -> CMD_Server.onCommand();
             case "stop", "end" -> CMD_Stop.onCommand();
             default -> Framework.getLogger().info("console", "Unknown command. Use 'help'.");
