@@ -1,6 +1,7 @@
 de\niconagel\minecraftbackend\commands\CMD_Server.class
 de\niconagel\minecraftbackend\servermanager\servertype\StaticServer.class
 de\niconagel\minecraftbackend\rank\Prefix.class
+de\niconagel\minecraftbackend\servermanager\ServerManager.class
 de\niconagel\minecraftbackend\commands\CMD_Clear.class
 de\niconagel\minecraftbackend\servermanager\servertype\CloudServer.class
 de\niconagel\minecraftbackend\servermanager\servertype\Proxyserver.class

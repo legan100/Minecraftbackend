@@ -19,5 +19,4 @@ public class Rank {
     private ArrayList<String> permissions;
     private ArrayList<Player> players = new ArrayList<>();
 
-
 }

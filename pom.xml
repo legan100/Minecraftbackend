@@ -9,21 +9,24 @@
     <version>1.0.0</version>
     <packaging>jar</packaging>
     <name>minecraft-backend</name>
-
     <properties>
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
         <maven.compiler.release>21</maven.compiler.release>
         <lombok.version>1.18.38</lombok.version>
         <paper.version>1.21.8-R0.1-SNAPSHOT</paper.version>
+        <bungeecord.version>1.21-R0.3</bungeecord.version>
         <jedis.version>5.1.0</jedis.version>
         <gson.version>2.13.1</gson.version>
         <mariadb.version>3.5.3</mariadb.version>
     </properties>
-
     <repositories>
         <repository>
             <id>papermc-repo</id>
             <url>https://repo.papermc.io/repository/maven-public/</url>
+        </repository>
+        <repository>
+            <id>sonatype-snapshots</id>
+            <url>https://oss.sonatype.org/content/repositories/snapshots/</url>
         </repository>
     </repositories>
     <dependencies>
@@ -57,6 +60,12 @@
             <groupId>io.papermc.paper</groupId>
             <artifactId>paper-api</artifactId>
             <version>${paper.version}</version>
+            <scope>provided</scope>
+        </dependency>
+        <dependency>
+            <groupId>net.md-5</groupId>
+            <artifactId>bungeecord-api</artifactId>
+            <version>${bungeecord.version}</version>
             <scope>provided</scope>
         </dependency>
     </dependencies>
@@ -106,5 +115,4 @@
             </plugin>
         </plugins>
     </build>
-
 </project>

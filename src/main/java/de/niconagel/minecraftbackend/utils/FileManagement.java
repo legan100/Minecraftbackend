@@ -33,6 +33,10 @@ public final class FileManagement {
     private static final FileManager lobbyFileHandler = new FileManager("templates/lobby/template.yml");
     @Getter
     private static final FileManager bungeeFileHandler = new FileManager("templates/proxy/BungeeCord.jar");
+    @Getter
+    private static final FileManager paperFileHandler = new FileManager("templates/lobby/paper.jar");
+    @Getter
+    private static final DirectoryHandler proxyTempFileHandler = new DirectoryHandler("temp/proxy");
 
     public static void setupFiles() {
         Framework.getLogger().info("FileManagement", tempDirHandler.generateDirectory());
@@ -40,6 +44,7 @@ public final class FileManagement {
         Framework.getLogger().info("FileManagement", templatesDirHandler.generateDirectory());
         Framework.getLogger().info("FileManagement", proxyTemplateDirHandler.generateDirectory());
         Framework.getLogger().info("FileManagement", lobbyTemplateDirHandler.generateDirectory());
+        Framework.getLogger().info("FileManagement", proxyTempFileHandler.generateDirectory());
 
         if(!proxxyFileHandler.exists()){
             proxxyFileHandler.createFile();
@@ -47,6 +52,9 @@ public final class FileManagement {
             proxxyFileHandler.writeInNextFreeLine("forgesupport: false");
             proxxyFileHandler.writeInNextFreeLine("host: 127.0.0.1:25565");
             proxxyFileHandler.writeInNextFreeLine("max_players: 50");
+            proxxyFileHandler.writeInNextFreeLine("minProxys: 1");
+            proxxyFileHandler.writeInNextFreeLine("maxProxys: 3");
+            proxxyFileHandler.writeInNextFreeLine("AverageUtilisationNewProxy: 80");
         }
 
         if(!bungeeFileHandler.exists()){
@@ -58,18 +66,19 @@ public final class FileManagement {
             }
         }
 
+        if(!paperFileHandler.exists()){
+            try {
+                download("https://fill-data.papermc.io/v1/objects/defe82c1c89067186895de34cf32983e9f5a2ea387cfe7597c020faebb98ca16/paper-26.2-84.jar", Path.of("/home/Netzwerk/backend/templates/lobby/paper.jar"));
+                System.out.println("Download abgeschlossen.");
+            } catch (Exception e) {
+                e.printStackTrace();
+            }
+        }
     }
 
-    public static void download(String url, Path destination)
-            throws IOException, InterruptedException {
-
+    public static void download(String url, Path destination) throws IOException, InterruptedException {
         HttpClient client = HttpClient.newHttpClient();
-
-        HttpRequest request = HttpRequest.newBuilder()
-                .uri(URI.create(url))
-                .GET()
-                .build();
-
+        HttpRequest request = HttpRequest.newBuilder().uri(URI.create(url)).GET().build();
         client.send(request, HttpResponse.BodyHandlers.ofFile(destination));
     }
 }

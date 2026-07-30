@@ -1,6 +1,7 @@
 package de.niconagel.minecraftbackend;
 
 import de.niconagel.minecraftbackend.commands.*;
+import de.niconagel.minecraftbackend.servermanager.ServerManager;
 import de.niconagel.minecraftbackend.servermanager.SocketServer;
 import de.niconagel.minecraftbackend.utils.FileManagement;
 import dev.comgaming.framework.Framework;
@@ -28,11 +29,14 @@ public class MinecraftbackendApplication {
         Framework.getLogger().info("console", "Backend is starting");
 
         FileManagement fileManager2 = new FileManagement();
-        fileManager2.setupFiles();
+        FileManagement.setupFiles();
 
         socketServer = new SocketServer();
         socketServer.start();
 
+        ServerManager serverManager = new ServerManager();
+        serverManager.copyProxy();
+        serverManager.copyLobby();
         long timeEnd = System.currentTimeMillis();
 
         Framework.getLogger().info("console","Starttime: " + (timeEnd - timeStart) + " ms.\n");
@@ -46,8 +50,6 @@ public class MinecraftbackendApplication {
 
     private static void handleCommand(String input) {
 
-        String command;
-        ArrayList<String> args = new ArrayList<>();
         StringBuilder builder = new StringBuilder();
 
         for (int i = 0; i < input.length(); i++) {
