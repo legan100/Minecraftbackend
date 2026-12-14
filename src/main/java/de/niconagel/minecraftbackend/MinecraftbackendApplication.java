@@ -1,98 +1,117 @@
 package de.niconagel.minecraftbackend;
 
 import de.niconagel.minecraftbackend.commands.*;
-import de.niconagel.minecraftbackend.servermanager.ServerManager;
-import de.niconagel.minecraftbackend.servermanager.SocketServer;
+import de.niconagel.minecraftbackend.servermanager.*;
 import de.niconagel.minecraftbackend.utils.FileManagement;
 import dev.comgaming.framework.Framework;
 import lombok.Getter;
+
 import java.util.Scanner;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 public class MinecraftbackendApplication {
 
-    @Getter
     private static final Scanner scanner = new Scanner(System.in);
+    private static final AtomicBoolean shuttingDown = new AtomicBoolean(false);
     @Getter
     private static SocketServer socketServer;
     @Getter
-    private static final ServerManager serverManager = new ServerManager();
+    private static ServerManager serverManager;
 
     public static void main(String[] args) {
 
-        long timeStart = System.currentTimeMillis();
+        long start = System.currentTimeMillis();
         Framework framework = new Framework();
         framework.init();
-        Framework.getLogger().info("console", "Backend is starting...");
+        Framework.getLogger().info("console", "====================================");
+        Framework.getLogger().info("console", "     MINECRAFT NETWORK BACKEND");
+        Framework.getLogger().info("console", "====================================");
         FileManagement.setupFiles();
-        socketServer = new SocketServer(serverManager);
+        socketServer = new SocketServer();
         socketServer.start();
-        long timeEnd = System.currentTimeMillis();
+        Runtime.getRuntime().addShutdownHook(new Thread(() -> shutdown(false)));
+        Framework.getLogger().info("console", "Backend started in " + (System.currentTimeMillis() - start) + " ms.");
+        startConsole();
+    }
 
-        Framework.getLogger().info("console", "Starttime: " + (timeEnd - timeStart) + " ms.");
-
-
-        Runtime.getRuntime().addShutdownHook(new Thread(() -> {
-            if (socketServer != null) {
-                onStop();
-            }
-        }));
-
-        while (true) {
+    private static void startConsole() {
+        while (!shuttingDown.get()) {
             try {
                 System.out.print("> ");
-                String input = scanner.nextLine().trim();
-
-                if (input.isEmpty()) {
-                    continue;
+                if (!scanner.hasNextLine()) {
+                    onStop();
+                    break;
                 }
 
+                String input = scanner.nextLine().trim();
+                if (input.isEmpty()) continue;
                 handleCommand(input);
-
             } catch (Exception e) {
-                Framework.getLogger().error("console", "Error while reading console input: " + e.getMessage());
-                break;
+                if (!shuttingDown.get()) {
+                    Framework.getLogger().error("console", e);
+                }
             }
         }
     }
 
     private static void handleCommand(String input) {
+        String[] split = input.split("\\s+", 2);
+        String command = split[0].toLowerCase();
+        String arguments = split.length > 1 ? split[1] : "";
 
-        String[] args = input.split("\\s+");
-        String command = args[0].toLowerCase();
+        String[] args = arguments.split("\\s+", 2);
 
-        //TODO:
-        //wartung für ein Template
-        //globalwartung
+        if(arguments.isBlank()|| arguments.equalsIgnoreCase("")|| arguments.equalsIgnoreCase(" ")){
+            Framework.getLogger().info("console", "not allowd argument");
+        }
 
         switch (command) {
-            case "clear", "cls" -> CMD_Clear.onCommand();
+
             case "help" -> CMD_Help.onCommand();
-            case "server" -> CMD_Server.onCommand();
-            case "stop", "end" -> {onStop();}
-            default -> Framework.getLogger().info("console", "Unknown command. Use 'help'.");
+            case "clear", "cls" -> CMD_Clear.onCommand();
+            case "status" -> CMD_Status.onCommand();
+            case "servers", "server" -> CMD_ShowServer.onCommand();
+            case "serverinfo" -> CMD_ShowServerinfo.onCommand(arguments);
+            case "broadcast", "bc" -> socketServer.broadcastGlobal(arguments);
+            case "broadcast-group" -> socketServer.broadcastToGroup(args[0], args[1]);
+            case "broadcast-server" -> socketServer.broadcastToServer(args[0], args[1]);
+            case "maintenance" -> CMD_Maintance.onCommand();
+            case "maintenance-group" -> CMD_maintenance_group.onCommand();
+            case "maintenance-server" -> CMD_maintenance_server.onCommand();
+            case "stats" -> CMD_stats.onCommand();
+            case "stats-players" -> CMD_stats_players.onCommand();
+            case "restartserver" -> CMD_restartserver.onCommand(arguments);
+            case "stop", "end", "shutdown" -> onStop();
+            default -> Framework.getLogger().warn("console", "Unknown command. Use 'help'.");
         }
     }
 
+    private static String formatBytes(long bytes) {
+        if (bytes < 0) return "Unavailable";
+        return String.format("%.2f MB", bytes / 1024.0 / 1024.0);
+    }
+
     public static void onStop() {
+        shutdown(true);
+    }
+
+    private static void shutdown(boolean exit) {
+        if (!shuttingDown.compareAndSet(false, true)) {
+            return;
+        }
         Framework.getLogger().info("console", "Backend is stopping...");
         try {
             if (socketServer != null) {
                 socketServer.stop();
             }
-
-            for (var server : serverManager.getServers()) {
-                try {
-                    serverManager.stopServer(server);
-                } catch (Exception e) {
-                    Framework.getLogger().error("console", "Could not stop server " + server.getName() + ": " + e.getMessage());
-                }
-            }
-
         } catch (Exception e) {
-            Framework.getLogger().error("console", "Error while stopping backend: " + e.getMessage());
+            Framework.getLogger().error("console", e);
         }
 
+        scanner.close();
         Framework.getLogger().info("console", "Backend stopped.");
-        System.exit(0);
+        if (exit) {
+            System.exit(0);
+        }
     }
 }
