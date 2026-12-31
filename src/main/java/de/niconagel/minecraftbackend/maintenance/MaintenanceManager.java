@@ -2,10 +2,11 @@ package de.niconagel.minecraftbackend.maintenance;
 
 import de.niconagel.minecraftbackend.network.Packet;
 import de.niconagel.minecraftbackend.network.PacketType;
-import de.niconagel.minecraftbackend.servermanager.*;
+import de.niconagel.minecraftbackend.servermanager.ServerGroup;
+import de.niconagel.minecraftbackend.servermanager.ServerManager;
 import dev.comgaming.framework.Framework;
-import lombok.Getter;
 
+import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 
@@ -13,7 +14,6 @@ public class MaintenanceManager {
 
     private final ServerManager serverManager;
     private final Map<String, String> serverMaintenance = new ConcurrentHashMap<>();
-    @Getter
     private volatile boolean globalMaintenance;
     private volatile String globalMessage = "The network is currently under maintenance.";
 
@@ -27,42 +27,59 @@ public class MaintenanceManager {
             globalMessage = message;
         }
 
-        broadcast(new Packet(PacketType.MAINTENANCE_GLOBAL).put("enabled", enabled).put("message", globalMessage));
-        Framework.getLogger().info("Maintenance","Global maintenance: " + enabled);
+        broadcast(new Packet(PacketType.MAINTENANCE_GLOBAL, "Backend").put("enabled", enabled).put("message", globalMessage));
+        Framework.getLogger().info("Maintenance", "Global maintenance: " + enabled);
     }
 
     public void setGroupMaintenance(String groupName, boolean enabled, String message) {
+        if (groupName == null || groupName.isBlank()) {
+            return;
+        }
 
         serverManager.getGroup(groupName).ifPresent(group -> {
             group.setMaintenance(enabled, message);
-            Packet packet = new Packet(PacketType.MAINTENANCE_GROUP).put("group", groupName).put("enabled", enabled).put("message", message);
+            Packet packet = new Packet(PacketType.MAINTENANCE_GROUP, "Backend").put("group", group.getName()).put("enabled", enabled).put("message", group.getMaintenanceMessage());
             group.getServers().forEach(server -> {
-                if (server.getConnection() != null) {
-                    server.getConnection().send(String.valueOf(packet));
+                if (server.getConnection() != null && server.getConnection().isConnected()) {
+                    server.getConnection().send(packet);
                 }
             });
         });
     }
 
     public void setServerMaintenance(String serverName, boolean enabled, String message) {
+        if (serverName == null || serverName.isBlank()) {
+            return;
+        }
+
+        String key = serverName.trim().toLowerCase(Locale.ROOT);
         serverManager.getServer(serverName).ifPresent(server -> {
             if (enabled) {
-                serverMaintenance.put(serverName.toLowerCase(), message == null || message.isBlank() ? "This server is under maintenance." : message);
+                serverMaintenance.put(key, (message == null || message.isBlank()) ? "This server is under maintenance." : message);
             } else {
-                serverMaintenance.remove(serverName.toLowerCase());
+                serverMaintenance.remove(key);
             }
 
-            if (server.getConnection() != null) {
-                server.getConnection().send(String.valueOf(new Packet(PacketType.MAINTENANCE_SERVER).put("enabled", enabled).put("message", getServerMessage(serverName))));
+            if (server.getConnection() != null && server.getConnection().isConnected()) {
+                server.getConnection().send(new Packet(PacketType.MAINTENANCE_SERVER, "Backend").put("enabled", enabled).put("message", getServerMessage(serverName)));
             }
         });
+    }
+
+    public boolean isGlobalMaintenance() {
+        return globalMaintenance;
     }
 
     public boolean isServerInMaintenance(String serverName) {
         if (globalMaintenance) {
             return true;
         }
-        if (serverMaintenance.containsKey(serverName.toLowerCase())) {
+        if (serverName == null || serverName.isBlank()) {
+            return false;
+        }
+
+        String key = serverName.trim().toLowerCase(Locale.ROOT);
+        if (serverMaintenance.containsKey(key)) {
             return true;
         }
 
@@ -70,11 +87,12 @@ public class MaintenanceManager {
     }
 
     public String getServerMessage(String serverName) {
-        if (globalMaintenance) {
+        if (globalMaintenance || serverName == null || serverName.isBlank()) {
             return globalMessage;
         }
 
-        String message = serverMaintenance.get(serverName.toLowerCase());
+        String key = serverName.trim().toLowerCase(Locale.ROOT);
+        String message = serverMaintenance.get(key);
         if (message != null) {
             return message;
         }
@@ -83,9 +101,13 @@ public class MaintenanceManager {
     }
 
     public void broadcast(Packet packet) {
+        if (packet == null) {
+            return;
+        }
+
         serverManager.getServers().forEach(server -> {
-            if (server.getConnection() != null) {
-                server.getConnection().send(String.valueOf(packet));
+            if (server.getConnection() != null && server.getConnection().isConnected()) {
+                server.getConnection().send(packet);
             }
         });
     }
@@ -93,9 +115,6 @@ public class MaintenanceManager {
     public void clear() {
         globalMaintenance = false;
         serverMaintenance.clear();
-
-        serverManager.getGroups().forEach(group ->
-                group.setMaintenance(false, null)
-        );
+        serverManager.getGroups().forEach(group -> group.setMaintenance(false, null));
     }
 }
