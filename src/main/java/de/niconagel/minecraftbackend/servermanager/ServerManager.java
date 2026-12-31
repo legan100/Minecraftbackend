@@ -2,6 +2,7 @@ package de.niconagel.minecraftbackend.servermanager;
 
 import dev.comgaming.framework.Framework;
 import java.util.Collection;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
@@ -14,13 +15,13 @@ public class ServerManager {
 
     public Server registerServer(String name, int port) {
         String key = normalize(name);
-        Server existing = servers.get(key);
-        if (existing != null) {
+        if (servers.containsKey(key)) {
             unregisterServer(name);
         }
+
         Server server = new Server(name, port);
         servers.put(key, server);
-        groups.computeIfAbsent(normalize(server.getGroupName()),ignored -> new ServerGroup(server.getGroupName())).addServer(server);
+        groups.computeIfAbsent(normalize(server.getGroupName()), ignored -> new ServerGroup(server.getGroupName())).addServer(server);
         Framework.getLogger().info("Server", "Registered server: " + name + ":" + port);
         return server;
     }
@@ -30,16 +31,14 @@ public class ServerManager {
         if (server == null) {
             return;
         }
-        ServerGroup group = groups.get(normalize(server.getGroupName()));
-        if (group != null) {
 
+        groups.computeIfPresent(normalize(server.getGroupName()), (k, group) -> {
             group.removeServer(server);
-            if (group.getServers().isEmpty()) {
-                groups.remove(normalize(group.getName()));
-            }
-        }
+            return group.getServers().isEmpty() ? null : group;
+        });
+
         server.setStatus(Server.Status.OFFLINE);
-        Framework.getLogger().info("server","Unregistered server: " + name);
+        Framework.getLogger().info("Server", "Unregistered server: " + name);
     }
 
     public Optional<Server> getServer(String name) {
@@ -51,11 +50,11 @@ public class ServerManager {
     }
 
     public Collection<Server> getServers() {
-        return servers.values();
+        return List.copyOf(servers.values());
     }
 
     public Collection<ServerGroup> getGroups() {
-        return groups.values();
+        return List.copyOf(groups.values());
     }
 
     public int getOnlineServers() {
@@ -71,6 +70,6 @@ public class ServerManager {
     }
 
     private String normalize(String value) {
-        return value.toLowerCase(Locale.ROOT);
+        return value == null ? "" : value.trim().toLowerCase(Locale.ROOT);
     }
 }

@@ -1,14 +1,10 @@
 package de.niconagel.minecraftbackend.network;
 
-import lombok.Getter;
-import lombok.Setter;
-
+import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.UUID;
 
-@Getter
-@Setter
 public class Packet {
 
     private String id;
@@ -135,6 +131,26 @@ public class Packet {
                 && !id.isBlank()
                 && type != null
                 && timestamp > 0;
+    }
+
+    public String getId() {
+        return id;
+    }
+
+    public PacketType getType() {
+        return type;
+    }
+
+    public String getSender() {
+        return sender;
+    }
+
+    public long getTimestamp() {
+        return timestamp;
+    }
+
+    public Map<String, Object> getData() {
+        return data == null ? Collections.emptyMap() : Collections.unmodifiableMap(data);
     }
 
     public void setData(Map<String, Object> data) {

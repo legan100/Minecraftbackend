@@ -1,10 +1,8 @@
 package de.niconagel.minecraftbackend.servermanager;
 
-import lombok.Getter;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 
-@Getter
 public class ServerGroup {
 
     private final String name;
@@ -32,11 +30,30 @@ public class ServerGroup {
         }
     }
 
+    public String getName() {
+        return name;
+    }
+
+    public Set<Server> getServers() {
+        return Set.copyOf(servers);
+    }
+
+    public boolean isMaintenance() {
+        return maintenance;
+    }
+
+    public String getMaintenanceMessage() {
+        return maintenanceMessage;
+    }
+
     public int getOnlineServers() {
         return (int) servers.stream().filter(server -> server.getStatus() == Server.Status.ONLINE).count();
     }
 
     public int getOnlinePlayers() {
-        return servers.stream().filter(server -> server.getStatus() == Server.Status.ONLINE).mapToInt(server -> server.getMetrics().getOnlinePlayers()).sum();
+        return servers.stream()
+                .filter(server -> server.getStatus() == Server.Status.ONLINE)
+                .mapToInt(server -> server.getMetrics().getOnlinePlayers())
+                .sum();
     }
 }
