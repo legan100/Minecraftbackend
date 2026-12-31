@@ -1,10 +1,11 @@
 package de.niconagel.minecraftbackend;
 
 import de.niconagel.minecraftbackend.commands.*;
-import de.niconagel.minecraftbackend.servermanager.*;
+import de.niconagel.minecraftbackend.maintenance.MaintenanceManager;
+import de.niconagel.minecraftbackend.servermanager.ServerManager;
+import de.niconagel.minecraftbackend.servermanager.SocketServer;
 import de.niconagel.minecraftbackend.utils.FileManagement;
 import dev.comgaming.framework.Framework;
-import lombok.Getter;
 
 import java.util.Scanner;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -13,13 +14,9 @@ public class MinecraftbackendApplication {
 
     private static final Scanner scanner = new Scanner(System.in);
     private static final AtomicBoolean shuttingDown = new AtomicBoolean(false);
-    @Getter
     private static SocketServer socketServer;
-    @Getter
-    private static ServerManager serverManager;
 
     public static void main(String[] args) {
-
         long start = System.currentTimeMillis();
         Framework framework = new Framework();
         framework.init();
@@ -44,7 +41,9 @@ public class MinecraftbackendApplication {
                 }
 
                 String input = scanner.nextLine().trim();
-                if (input.isEmpty()) continue;
+                if (input.isEmpty()) {
+                    continue;
+                }
                 handleCommand(input);
             } catch (Exception e) {
                 if (!shuttingDown.get()) {
@@ -57,38 +56,70 @@ public class MinecraftbackendApplication {
     private static void handleCommand(String input) {
         String[] split = input.split("\\s+", 2);
         String command = split[0].toLowerCase();
-        String arguments = split.length > 1 ? split[1] : "";
-
-        String[] args = arguments.split("\\s+", 2);
-
-        if(arguments.isBlank()|| arguments.equalsIgnoreCase("")|| arguments.equalsIgnoreCase(" ")){
-            Framework.getLogger().info("console", "not allowd argument");
-        }
+        String arguments = split.length > 1 ? split[1].trim() : "";
+        String[] args = arguments.isEmpty() ? new String[0] : arguments.split("\\s+", 2);
 
         switch (command) {
-
             case "help" -> CMD_Help.onCommand();
             case "clear", "cls" -> CMD_Clear.onCommand();
             case "status" -> CMD_Status.onCommand();
             case "servers", "server" -> CMD_ShowServer.onCommand();
-            case "serverinfo" -> CMD_ShowServerinfo.onCommand(arguments);
-            case "broadcast", "bc" -> socketServer.broadcastGlobal(arguments);
-            case "broadcast-group" -> socketServer.broadcastToGroup(args[0], args[1]);
-            case "broadcast-server" -> socketServer.broadcastToServer(args[0], args[1]);
-            case "maintenance" -> CMD_Maintance.onCommand();
-            case "maintenance-group" -> CMD_maintenance_group.onCommand();
-            case "maintenance-server" -> CMD_maintenance_server.onCommand();
             case "stats" -> CMD_stats.onCommand();
             case "stats-players" -> CMD_stats_players.onCommand();
-            case "restartserver" -> CMD_restartserver.onCommand(arguments);
             case "stop", "end", "shutdown" -> onStop();
+
+            case "serverinfo" -> {
+                if (arguments.isEmpty()) {
+                    Framework.getLogger().warn("console", "Usage: serverinfo <server>");
+                    return;
+                }
+                CMD_ShowServerinfo.onCommand(arguments);
+            }
+            case "broadcast", "bc" -> {
+                if (arguments.isEmpty()) {
+                    Framework.getLogger().warn("console", "Usage: broadcast <message>");
+                    return;
+                }
+                socketServer.broadcastGlobal(arguments);
+            }
+            case "broadcast-group" -> {
+                if (args.length < 2) {
+                    Framework.getLogger().warn("console", "Usage: broadcast-group <group> <message>");
+                    return;
+                }
+                socketServer.broadcastToGroup(args[0], args[1]);
+            }
+            case "broadcast-server" -> {
+                if (args.length < 2) {
+                    Framework.getLogger().warn("console", "Usage: broadcast-server <server> <message>");
+                    return;
+                }
+                socketServer.broadcastToServer(args[0], args[1]);
+            }
+            case "maintenance" -> CMD_Maintance.onCommand(arguments);
+            case "maintenance-group" -> CMD_maintenance_group.onCommand(args);
+            case "maintenance-server" -> CMD_maintenance_server.onCommand(args);
+            case "restartserver" -> {
+                if (arguments.isEmpty()) {
+                    Framework.getLogger().warn("console", "Usage: restartserver <server>");
+                    return;
+                }
+                CMD_restartserver.onCommand(arguments);
+            }
             default -> Framework.getLogger().warn("console", "Unknown command. Use 'help'.");
         }
     }
 
-    private static String formatBytes(long bytes) {
-        if (bytes < 0) return "Unavailable";
-        return String.format("%.2f MB", bytes / 1024.0 / 1024.0);
+    public static SocketServer getSocketServer() {
+        return socketServer;
+    }
+
+    public static ServerManager getServerManager() {
+        return socketServer != null ? socketServer.getServerManager() : null;
+    }
+
+    public static MaintenanceManager getMaintenanceManager() {
+        return socketServer != null ? socketServer.getMaintenanceManager() : null;
     }
 
     public static void onStop() {
@@ -108,7 +139,6 @@ public class MinecraftbackendApplication {
             Framework.getLogger().error("console", e);
         }
 
-        scanner.close();
         Framework.getLogger().info("console", "Backend stopped.");
         if (exit) {
             System.exit(0);
