@@ -3,7 +3,6 @@ package de.niconagel.minecraftbackend.utils;
 import dev.comgaming.framework.Framework;
 import dev.comgaming.framework.utils.filemanager.DirectoryHandler;
 import dev.comgaming.framework.utils.filemanager.FileManager;
-import lombok.Getter;
 import java.io.IOException;
 import java.net.URI;
 import java.net.http.HttpClient;
@@ -15,28 +14,17 @@ public final class FileManagement {
 
     public FileManagement() {}
 
-    @Getter
-    private static final FileManager fileManager = new FileManager("server.properties");
-    @Getter
     private static final DirectoryHandler templatesDirHandler = new DirectoryHandler("templates");
-    @Getter
     private static final DirectoryHandler modulesDirHandler = new DirectoryHandler("modules");
-    @Getter
     private static final DirectoryHandler tempDirHandler = new DirectoryHandler("temp");
-    @Getter
     private static final DirectoryHandler proxyTemplateDirHandler = new DirectoryHandler("templates/proxy");
-    @Getter
     private static final DirectoryHandler lobbyTemplateDirHandler = new DirectoryHandler("templates/lobby");
-    @Getter
-    private static final FileManager proxxyFileHandler = new FileManager("templates/proxy/template.yml");
-    @Getter
-    private static final FileManager lobbyFileHandler = new FileManager("templates/lobby/template.yml");
-    @Getter
-    private static final FileManager bungeeFileHandler = new FileManager("templates/proxy/BungeeCord.jar");
-    @Getter
-    private static final FileManager paperFileHandler = new FileManager("templates/lobby/paper.jar");
-    @Getter
     private static final DirectoryHandler proxyTempFileHandler = new DirectoryHandler("temp/proxy");
+
+    private static final FileManager proxxyFileHandler = new FileManager("templates/proxy/template.yml");
+    private static final FileManager lobbyFileHandler = new FileManager("templates/lobby/template.yml");
+    private static final FileManager bungeeFileHandler = new FileManager("templates/proxy/BungeeCord.jar");
+    private static final FileManager paperFileHandler = new FileManager("templates/lobby/paper.jar");
 
     public static void setupFiles() {
         Framework.getLogger().info("FileManagement", tempDirHandler.generateDirectory());
@@ -46,7 +34,7 @@ public final class FileManagement {
         Framework.getLogger().info("FileManagement", lobbyTemplateDirHandler.generateDirectory());
         Framework.getLogger().info("FileManagement", proxyTempFileHandler.generateDirectory());
 
-        if(!proxxyFileHandler.exists()){
+        if (!proxxyFileHandler.exists()) {
             proxxyFileHandler.createFile();
             proxxyFileHandler.writeInNextFreeLine("motd: 'new Cloudserver'");
             proxxyFileHandler.writeInNextFreeLine("forgesupport: false");
@@ -57,21 +45,21 @@ public final class FileManagement {
             proxxyFileHandler.writeInNextFreeLine("AverageUtilisationNewProxy: 80");
         }
 
-        if(!bungeeFileHandler.exists()){
+        if (!bungeeFileHandler.exists()) {
             try {
-                download("https://hub.spigotmc.org/jenkins/job/BungeeCord/2085/artifact/bootstrap/target/BungeeCord.jar", Path.of("/home/Netzwerk/backend/templates/proxy/BungeeCord.jar"));
-                System.out.println("Download abgeschlossen.");
+                download("https://spigotmc.org", Path.of("templates/proxy/BungeeCord.jar"));
+                Framework.getLogger().info("FileManagement", "BungeeCord.jar download completed.");
             } catch (Exception e) {
-                e.printStackTrace();
+                Framework.getLogger().error("FileManagement", e);
             }
         }
 
-        if(!paperFileHandler.exists()){
+        if (!paperFileHandler.exists()) {
             try {
-                download("https://fill-data.papermc.io/v1/objects/defe82c1c89067186895de34cf32983e9f5a2ea387cfe7597c020faebb98ca16/paper-26.2-84.jar", Path.of("/home/Netzwerk/backend/templates/lobby/paper.jar"));
-                System.out.println("Download abgeschlossen.");
+                download("https://papermc.io", Path.of("templates/lobby/paper.jar"));
+                Framework.getLogger().info("FileManagement", "paper.jar download completed.");
             } catch (Exception e) {
-                e.printStackTrace();
+                Framework.getLogger().error("FileManagement", e);
             }
         }
     }

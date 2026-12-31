@@ -14,16 +14,13 @@ public class CMD_Help {
         Framework.getLogger().info("console", "broadcast <message>");
         Framework.getLogger().info("console", "broadcast-group <group> <message>");
         Framework.getLogger().info("console", "broadcast-server <server> <message>");
-        Framework.getLogger().info("console", "maintenance <on|off>");
+        Framework.getLogger().info("console", "maintenance [on|off] [message]");
         Framework.getLogger().info("console", "maintenance-group <group> <on|off> [message]");
         Framework.getLogger().info("console", "maintenance-server <server> <on|off> [message]");
         Framework.getLogger().info("console", "stats");
         Framework.getLogger().info("console", "stats-players");
-        Framework.getLogger().info("console", "stats-memory");
-        Framework.getLogger().info("console", "stats-cpu");
-        Framework.getLogger().info("console", "restart-server <name>");
-        Framework.getLogger().info("console", "restart");
+        Framework.getLogger().info("console", "restartserver <name>");
         Framework.getLogger().info("console", "stop");
+        Framework.getLogger().info("console", "==============================");
     }
-
 }
