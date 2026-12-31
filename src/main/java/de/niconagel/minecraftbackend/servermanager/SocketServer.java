@@ -1,217 +1,361 @@
 package de.niconagel.minecraftbackend.servermanager;
 
-import de.niconagel.minecraftbackend.MinecraftbackendApplication;
+import de.niconagel.minecraftbackend.maintenance.MaintenanceManager;
+import de.niconagel.minecraftbackend.monitoring.*;
+import de.niconagel.minecraftbackend.network.*;
 import dev.comgaming.framework.Framework;
-import lombok.Getter;
-
 import java.io.IOException;
 import java.net.ServerSocket;
 import java.net.Socket;
 import java.util.Set;
-import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
+import java.util.concurrent.*;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 public class SocketServer {
 
     private static final int PORT = 10000;
-
-    private final ExecutorService executor = Executors.newCachedThreadPool();
-
+    private static final int HEARTBEAT_TIMEOUT = 45000;
+    private final AtomicBoolean running = new AtomicBoolean(false);
     private final Set<ClientConnection> clients = ConcurrentHashMap.newKeySet();
+    private final ServerManager serverManager = new ServerManager();
+    private final PacketManager packetManager = new PacketManager();
+    private final MaintenanceManager maintenanceManager = new MaintenanceManager(serverManager);
+    private final HeartbeatManager heartbeatManager = new HeartbeatManager(serverManager, HEARTBEAT_TIMEOUT);
+    private volatile ExecutorService executor;
+    private volatile ServerSocket serverSocket;
 
-    @Getter
-    private final Set<ServerInfo> registeredServers = ConcurrentHashMap.newKeySet();
-
-    private ServerSocket serverSocket;
-    private volatile boolean running;
-
-    // =========================
-    // MAINTENANCE STATE
-    // =========================
-    private final AtomicBoolean maintenance = new AtomicBoolean(false);
-
-    public boolean isMaintenance() {
-        return maintenance.get();
-    }
-
-    public void setMaintenance(boolean value) {
-        maintenance.set(value);
-    }
-
-    public void toggleMaintenance() {
-        maintenance.set(!maintenance.get());
-    }
-
-    // =========================
-    // START SERVER
-    // =========================
     public void start() {
+        if (!running.compareAndSet(false, true)) {
+            return;
+        }
 
         try {
+            executor = Executors.newCachedThreadPool();
             serverSocket = new ServerSocket(PORT);
-            running = true;
-
-            Framework.getLogger().info("console",
-                    "SocketServer started on port " + PORT);
-
-            executor.submit(() -> {
-                while (running) {
-                    try {
-                        Socket socket = serverSocket.accept();
-                        socket.setKeepAlive(true);
-                        socket.setTcpNoDelay(true);
-
-                        ClientConnection client = new ClientConnection(socket, this);
-                        clients.add(client);
-
-                        Framework.getLogger().info("console",
-                                "Client connected: " + socket.getInetAddress());
-
-                        executor.submit(client);
-
-                    } catch (IOException e) {
-                        if (running) e.printStackTrace();
-                    }
-                }
-            });
-
+            registerPacketHandlers();
+            heartbeatManager.start();
+            executor.submit(this::acceptConnections);
+            Framework.getLogger().info("SocketServer", "SocketServer started on port " + PORT);
         } catch (IOException e) {
-            Framework.getLogger().error("console",
-                    "Failed to start SocketServer");
-            e.printStackTrace();
+            running.set(false);
+            closeServerSocket();
+            shutdownExecutor();
+            Framework.getLogger().error("SocketServer", "Could not start SocketServer: " + e.getMessage());
         }
     }
 
-    // =========================
-    // MESSAGE HANDLING
-    // =========================
-    public void handleIncomingMessage(ClientConnection client, String message) {
+    public void stop() {
+        if (!running.compareAndSet(true, false)) {
+            return;
+        }
+        broadcastToAll(new Packet(PacketType.BACKEND_SHUTDOWN, "Backend").put("message", "Backend is shutting down"));
+        heartbeatManager.stop();
+        Set<Server> servers = Set.copyOf(serverManager.getServers());
+        servers.forEach(server -> server.setStatus(Server.Status.OFFLINE));
+        closeServerSocket();
+        clients.forEach(ClientConnection::disconnect);
+        clients.clear();
+        maintenanceManager.clear();
+        shutdownExecutor();
+        Framework.getLogger().info("SocketServer", "SocketServer stopped.");
+    }
 
-        if (message == null || message.isBlank()) return;
+    private void closeServerSocket() {
+        if (serverSocket != null) {
+            try {
+                serverSocket.close();
+            } catch (IOException ignored) {}
+        }
+    }
 
-        try {
+    private void shutdownExecutor() {
+        if (executor != null) {
+            executor.shutdownNow();
+        }
+    }
 
-            // =========================
-            // MAINTENANCE BLOCK
-            // =========================
-            if (isMaintenance()) {
-
-                boolean allowed =
-                        message.startsWith("maintenance_bypass") ||
-                                message.startsWith("statsport_");
-
-                if (!allowed) {
-                    client.send("server_in_maintenance");
-                    return;
+    private void acceptConnections() {
+        while (running.get()) {
+            try {
+                Socket socket = serverSocket.accept();
+                socket.setKeepAlive(true);
+                socket.setTcpNoDelay(true);
+                ClientConnection client = new ClientConnection(socket, this);
+                if (!clients.add(client)) {
+                    client.disconnect();
+                    continue;
+                }
+                Framework.getLogger().info("SocketServer", "Client connected: " + socket.getInetAddress());
+                executor.submit(client);
+            } catch (IOException e) {
+                if (running.get()) {
+                    Framework.getLogger().error("SocketServer", "Accept error: " + e.getMessage());
+                }
+            } catch (RejectedExecutionException e) {
+                if (running.get()) {
+                    Framework.getLogger().error("SocketServer", "Could not execute client connection: " + e.getMessage());
                 }
             }
-
-            // =========================
-            // SERVER REGISTRATION
-            // =========================
-            if (message.startsWith("statsport_")) {
-                registerServer(client, message);
-                return;
-            }
-
-            // =========================
-            // BACKEND RESTART
-            // =========================
-            if (message.equals("bc_backendrestart")) {
-                broadcast("bc_backendrestart");
-                MinecraftbackendApplication.onStop();
-                return;
-            }
-
-            // =========================
-            // GLOBAL BROADCAST
-            // =========================
-            if (message.startsWith("bc_globalbroadcast")) {
-                String text = message.substring("bc_globalbroadcast".length()).trim();
-                broadcast("gbc_" + text);
-                return;
-            }
-
-            Framework.getLogger().info("console",
-                    "[" + client.getSocket().getInetAddress() + "] " + message);
-
-        } catch (Exception e) {
-            Framework.getLogger().error("console",
-                    "Error handling message");
-            e.printStackTrace();
         }
     }
 
-    // =========================
-    // REGISTER SERVER NODE
-    // =========================
-    private void registerServer(ClientConnection client, String message) {
+    public void removeClient(ClientConnection client) {
+        if (client == null) {
+            return;
+        }
 
-        try {
-            String data = message.substring("statsport_".length());
-            String[] parts = data.split("_");
+        clients.remove(client);
+        String name = client.getServerName();
 
-            if (parts.length != 2) return;
-
-            String name = parts[0];
-            int port = Integer.parseInt(parts[1]);
-
-            client.setServerInfo(name, port);
-
-            registeredServers.add(new ServerInfo(name, port));
-
-            Framework.getLogger().info("clientmanagement",
-                    "Registered server: " + name + ":" + port);
-
-        } catch (Exception e) {
-            Framework.getLogger().error("clientmanagement",
-                    "Invalid server registration: " + message);
+        if (name != null) {
+            Server server = serverManager.getServer(name).orElse(null);
+            if (server != null && server.getConnection() == client) {
+                serverManager.unregisterServer(name);
+            }
+            Framework.getLogger().info("SocketServer", "Server disconnected: " + name);
+        } else {
+            Framework.getLogger().info("SocketServer", "Unregistered client disconnected.");
         }
     }
 
-    // =========================
-    // BROADCAST
-    // =========================
-    public void broadcast(String message) {
-        clients.forEach(c -> {
+    private void registerPacketHandlers() {
+        packetManager.register(PacketType.REGISTER, this::handleRegister);
+        packetManager.register(PacketType.METRICS_REQUEST, this::handleMetricsRequest);
+        packetManager.register(PacketType.HEARTBEAT, (client, packet) -> {
+            Server server = getClientServer(client);
+            if (server == null) {
+                client.sendError("Server not registered");
+                return;
+            }
+            server.updateHeartbeat();
+            client.send(new Packet(PacketType.HEARTBEAT_RESPONSE, "Backend"));
+        });
+
+        packetManager.register(PacketType.METRICS_UPDATE, (client, packet) -> {
+            Server server = getClientServer(client);
+            if (server == null) {
+                client.sendError("Server not registered");
+                return;
+            }
+
             try {
-                c.send(message);
-            } catch (Exception ignored) {}
+                ServerMetrics metrics = server.getMetrics();
+                metrics.update(packet.getInt("players"), packet.getInt("maxPlayers"), packet.getDouble("tps"), packet.getDouble("ramUsed"), packet.getDouble("ramMax"), packet.getDouble("cpuUsage"), packet.getLong("uptime"));
+                server.updateHeartbeat();
+            } catch (Exception e) {
+                client.sendError("Invalid metrics data");
+                Framework.getLogger().error("SocketServer", "Invalid metrics from " + client.getServerName());
+            }
+        });
+
+        packetManager.register(PacketType.SERVER_STATUS, (client, packet) -> {
+            Server server = getClientServer(client);
+            if (server == null) {
+                client.sendError("Server not registered");
+                return;
+            }
+
+            try {
+                String status = packet.getString("status");
+                if (status == null || status.isBlank()) {
+                    throw new IllegalArgumentException();
+                }
+                server.setStatus(Server.Status.valueOf(status.trim().toUpperCase()));
+            } catch (Exception e) {
+                client.sendError("Invalid server status");
+            }
+        });
+
+        packetManager.register(PacketType.BROADCAST_RECEIVED, (client, packet) -> Framework.getLogger().info("SocketServer", "Broadcast acknowledged by " + client.getServerName() + ": " + packet.getString("id")));
+
+        packetManager.register(PacketType.SERVER_STOP, (client, packet) -> {
+            Server server = getClientServer(client);
+            if (server != null) {
+                server.setStatus(Server.Status.STOPPING);
+                serverManager.unregisterServer(server.getName());
+            }
+        });
+
+        packetManager.register(PacketType.PING, (client, packet) -> client.send(new Packet(PacketType.PONG, "Backend").put("timestamp", packet.getLong("timestamp") > 0 ? packet.getLong("timestamp") : System.currentTimeMillis())));
+
+        packetManager.register(PacketType.PONG, (client, packet) -> {
+            Server server = getClientServer(client);
+            if (server != null) {
+                long sent = packet.getLong("timestamp");
+                if (sent > 0) {
+                    server.getMetrics().updateLatency(System.currentTimeMillis() - sent);
+                }
+            }
         });
     }
 
-    // =========================
-    // CLIENT REMOVE
-    // =========================
-    public void removeClient(ClientConnection client) {
-        clients.remove(client);
+    private void handleRegister(ClientConnection client, Packet packet) {
+        String name = packet.getString("name");
+        int port = packet.getInt("port");
 
-        Framework.getLogger().info("console",
-                "Client disconnected. Online: " + clients.size());
-    }
+        if (name == null || name.isBlank() || port < 1 || port > 65535) {
+            client.send(new Packet(PacketType.REGISTER_FAILED, "Backend").put("reason", "Invalid server information"));
+            return;
+        }
 
-    // =========================
-    // STOP SERVER
-    // =========================
-    public void stop() {
+        if (client.getServerName() != null) {
+            client.send(new Packet(PacketType.REGISTER_FAILED, "Backend").put("reason", "Already registered"));
+            return;
+        }
 
-        running = false;
-
-        try {
-            if (serverSocket != null) {
-                serverSocket.close();
+        synchronized (serverManager) {
+            if (serverManager.getServer(name).isPresent()) {
+                client.send(new Packet(PacketType.REGISTER_FAILED, "Backend").put("reason", "Server already registered"));
+                return;
             }
-        } catch (IOException ignored) {}
 
-        clients.forEach(ClientConnection::disconnect);
-        clients.clear();
-        registeredServers.clear();
-
-        executor.shutdownNow();
-
-        Framework.getLogger().info("console",
-                "SocketServer stopped");
+            Server server = serverManager.registerServer(name, port);
+            if (server == null) {
+                client.send(new Packet(PacketType.REGISTER_FAILED, "Backend").put("reason", "Could not register server"));
+                return;
+            }
+            server.setConnection(client);
+            client.setServerInfo(name, port);
+        }
+        client.send(new Packet(PacketType.REGISTER_SUCCESS, "Backend").put("name", name));
+        Framework.getLogger().info("SocketServer", "Server connected: " + name);
     }
+    private void handleMetricsRequest(ClientConnection client, Packet packet) {
+        Server server = getClientServer(client);
+        if (server == null) {
+            client.sendError("Server not registered");
+            return;
+        }
+        ServerMetrics metrics = server.getMetrics();
+        Packet response = new Packet(PacketType.METRICS_RESPONSE, "Backend").put("players", metrics.getOnlinePlayers()).put("maxPlayers", metrics.getMaxPlayers()).put("tps", metrics.getTps()).put("ramUsed", metrics.getRamUsed()).put("ramMax", metrics.getRamMax()).put("cpuUsage", metrics.getCpuUsage()).put("latency", metrics.getLatency()).put("uptime", metrics.getUptime());
+        client.send(response);
+    }
+    private Server getClientServer(ClientConnection client) {
+        if (client == null || client.getServerName() == null) {
+            return null;
+        }
+        return serverManager.getServer(client.getServerName()).filter(server -> server.getConnection() == client).orElse(null);
+    }
+
+    public void broadcastGlobal(String message) {
+        if (message == null || message.isBlank()) {
+            return;
+        }
+        broadcastToAll(new Packet(PacketType.GLOBAL_BROADCAST, "Backend").put("message", message));
+    }
+    public void broadcastToAll(Packet packet) {
+        if (packet == null) {
+            return;
+        }
+        clients.forEach(client -> {
+            if (client.isConnected()) {
+                client.send(packet);
+            }
+        });
+    }
+    public void broadcastToGroup(String group, String message) {
+        if (group == null || group.isBlank() || message == null || message.isBlank()) {
+            return;
+        }
+        serverManager.getGroup(group).ifPresent(serverGroup -> {
+            Packet packet = new Packet(PacketType.GROUP_BROADCAST, "Backend").put("group", serverGroup.getName()).put("message", message);
+            serverGroup.getServers().forEach(server -> {
+                ClientConnection connection = server.getConnection();
+                if (connection != null && connection.isConnected()) {
+                    connection.send(packet);
+                }
+            });
+        });
+    }
+    public void broadcastToServer(String name, String message) {
+        if (name == null || name.isBlank() || message == null || message.isBlank()) {
+            return;
+        }
+        serverManager.getServer(name).ifPresent(server -> {
+            ClientConnection connection = server.getConnection();
+            if (connection != null && connection.isConnected()) {
+                connection.send(new Packet(PacketType.SERVER_BROADCAST, "Backend").put("name", server.getName()).put("server", server.getName()).put("message", message));
+            }
+        });
+    }
+    public boolean restartServer(String name) {
+        if (name == null || name.isBlank()) {
+            return false;
+        }
+        return serverManager.getServer(name).map(server -> {
+            ClientConnection connection = server.getConnection();
+            if (connection != null && connection.isConnected()) {
+                connection.send(new Packet(PacketType.SERVER_RESTART, "Backend").put("server", server.getName()));
+                return true;
+            }
+            return false;
+        }).orElse(false);
+    }
+    public void notifyBackendRestart() {
+        broadcastToAll(new Packet(PacketType.BACKEND_RESTART, "Backend")
+                .put("message", "Backend is restarting"));
+    }
+
+    public void setMaintenance(boolean enabled) {
+        maintenanceManager.setGlobalMaintenance(enabled, null);
+    }
+    public void setMaintenance(boolean enabled, String message) {
+        maintenanceManager.setGlobalMaintenance(enabled, message);
+    }
+    public boolean isMaintenance() {
+        return maintenanceManager.isGlobalMaintenance();
+    }
+    public boolean isRunning() {
+        return running.get();
+    }
+    public int getOnlineClients() {
+        return clients.size();
+    }
+    public int getRegisteredServerCount() {
+        return serverManager.getServers().size();
+    }
+    public Set getClients() {
+        return Set.copyOf(clients);
+    }
+    public ServerManager getServerManager() {
+        return serverManager;
+    }
+    public PacketManager getPacketManager() {
+        return packetManager;
+    }
+    public MaintenanceManager getMaintenanceManager() {
+        return maintenanceManager;
+    }
+    public HeartbeatManager getHeartbeatManager() {
+        return heartbeatManager;
+    }
+
+
+    private void handleClientCommand(ClientConnection client, String input) {
+
+        String[] split = input.split("\\s+", 2);
+
+        String command = split[0].toLowerCase();
+        String arguments = split.length > 1 ? split[1].trim() : "";
+
+        switch (command) {
+
+            case "register_" -> {
+                client.send("verification_" + arguments);
+            }
+
+            case "status" -> {
+                client.send("command_status_" + (isMaintenance() ? "maintenance" : "online"));
+            }
+
+            default -> {
+                client.send("command_error_unknown");
+                Framework.getLogger().warn(
+                        "network",
+                        "Unbekannter Client-Command: " + command
+                );
+            }
+        }
+    }
+
 }
