@@ -8,6 +8,7 @@ import java.io.IOException;
 import java.net.ServerSocket;
 import java.net.Socket;
 import java.util.Set;
+import java.util.UUID;
 import java.util.concurrent.*;
 import java.util.concurrent.atomic.AtomicBoolean;
 
@@ -330,30 +331,48 @@ public class SocketServer {
         return heartbeatManager;
     }
 
+    void handleClientCommand(ClientConnection client, String input) {
 
-    private void handleClientCommand(ClientConnection client, String input) {
+        if (input == null || input.isBlank()) {
+            return;
+        }
 
-        String[] split = input.split("\\s+", 2);
-
-        String command = split[0].toLowerCase();
-        String arguments = split.length > 1 ? split[1].trim() : "";
-
+        String[] parts = input.trim().split("_", 3);
+        String command = parts[0].toLowerCase();
         switch (command) {
+            case "register" -> {
+                if (parts.length < 2 || parts[1].isBlank()) {
+                    client.send("verification_error_invalid_uuid");
+                    return;
+                }
+                String uuid = parts[1];
 
-            case "register_" -> {
-                client.send("verification_" + arguments);
+                try {
+                    UUID.fromString(uuid);
+                } catch (IllegalArgumentException e) {
+                    client.send("verification_error_invalid_uuid");
+                    return;
+                }
+
+                int randomNumber = ThreadLocalRandom.current().nextInt(10_000_000, 100_000_000);
+                client.send("verification_" + uuid + "_" + randomNumber);
             }
 
-            case "status" -> {
-                client.send("command_status_" + (isMaintenance() ? "maintenance" : "online"));
+            case "globalrestart" -> {
+                String message = input.substring(4);
+                if (message.isBlank()) {
+                    return;
+                }
+                clients.forEach(connection -> {
+                    if (connection.isConnected()) {
+                        connection.send("bc_globalrestart_allow");
+                    }
+                });
             }
 
             default -> {
                 client.send("command_error_unknown");
-                Framework.getLogger().warn(
-                        "network",
-                        "Unbekannter Client-Command: " + command
-                );
+                Framework.getLogger().warn("SocketServer", "Unknown client command: " + input);
             }
         }
     }

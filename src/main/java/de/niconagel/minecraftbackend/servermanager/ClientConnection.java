@@ -31,25 +31,28 @@ public class ClientConnection implements Runnable {
             out = new PrintWriter(new OutputStreamWriter(socket.getOutputStream(), StandardCharsets.UTF_8), true);
             String line;
             while (running && (line = in.readLine()) != null) {
-                if (line.isBlank()) {
-                    continue;
-                }
-
+                if (line.isBlank()) continue;
                 if (line.length() > MAX_PACKET_SIZE) {
                     sendError("Packet too large");
                     break;
                 }
 
                 try {
-                    Packet packet = PacketSerializer.deserialize(line);
-                    if (packet == null || !packet.isValid()) {
-                        sendError("Invalid packet");
-                        continue;
+                    if (line.startsWith("{")) {
+                        Packet packet = PacketSerializer.deserialize(line);
+                        if (packet == null || !packet.isValid()) {
+                            sendError("Invalid packet");
+                            continue;
+                        }
+
+                        socketServer.getPacketManager().handle(this, packet);
+                    } else {
+                        socketServer.handleClientCommand(this, line.trim());
                     }
-                    socketServer.getPacketManager().handle(this, packet);
+
                 } catch (Exception e) {
-                    Framework.getLogger().warn("ClientConnection", "Invalid packet from " + socket.getInetAddress());
-                    sendError("Invalid JSON packet");
+                    Framework.getLogger().warn("ClientConnection", "Invalid message from " + socket.getInetAddress() + ": " + e.getMessage());
+                    sendError("Invalid message");
                 }
             }
         } catch (IOException e) {
@@ -62,9 +65,7 @@ public class ClientConnection implements Runnable {
     }
 
     public void send(Packet packet) {
-        if (packet == null) {
-            return;
-        }
+        if (packet == null) return;
 
         try {
             send(PacketSerializer.serialize(packet));
@@ -75,12 +76,8 @@ public class ClientConnection implements Runnable {
     }
 
     public synchronized void send(String packet) {
-        if (!isConnected() || out == null || packet == null) {
-            return;
-        }
-        if (packet.isBlank() || packet.length() > MAX_PACKET_SIZE) {
-            return;
-        }
+        if (!isConnected() || out == null || packet == null) return;
+        if (packet.isBlank() || packet.length() > MAX_PACKET_SIZE) return;
         out.println(packet);
         if (out.checkError()) {
             disconnect();
@@ -119,27 +116,19 @@ public class ClientConnection implements Runnable {
     }
 
     public void disconnect() {
-        if (!disconnected.compareAndSet(false, true)) {
-            return;
-        }
+        if (!disconnected.compareAndSet(false, true)) return;
 
         running = false;
 
         try {
             socket.close();
-        } catch (IOException ignored) {
-        }
+        } catch (IOException ignored) {}
 
         try {
-            if (in != null) {
-                in.close();
-            }
-        } catch (IOException ignored) {
-        }
+            if (in != null) in.close();
+        } catch (IOException ignored) {}
 
-        if (out != null) {
-            out.close();
-        }
+        if (out != null) out.close();
 
         socketServer.removeClient(this);
         Framework.getLogger().info("ClientConnection", "Connection closed: " + socket.getInetAddress());
